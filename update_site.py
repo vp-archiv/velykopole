@@ -38,6 +38,7 @@ ALLOWED_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 HTML_FILE = os.path.join(BASE_DIR, "index.html")
 THUMBS_DIR = os.path.join(BASE_DIR, "thumbs")
+COLOR_DIR = os.path.join(BASE_DIR, "color")
 
 
 def natural_sort_key(filename):
@@ -56,6 +57,23 @@ def make_thumbnail(src_path, thumb_path):
             img.save(thumb_path, "JPEG", quality=78, optimize=True)
     except Exception as e:
         print(f"Не вдалося створити ескіз для {src_path}: {e}")
+
+
+def find_color_version(folder_name, filename):
+    base_name = os.path.splitext(filename)[0]
+    candidates = []
+
+    if folder_name:
+        candidates.append((os.path.join(COLOR_DIR, folder_name, filename), f"color/{folder_name}/{filename}"))
+        candidates.append((os.path.join(COLOR_DIR, folder_name, base_name + ".jpg"), f"color/{folder_name}/{base_name}.jpg"))
+
+    candidates.append((os.path.join(COLOR_DIR, filename), f"color/{filename}"))
+    candidates.append((os.path.join(COLOR_DIR, base_name + ".jpg"), f"color/{base_name}.jpg"))
+
+    for abs_path, rel_path in candidates:
+        if os.path.isfile(abs_path):
+            return rel_path
+    return None
 
 
 def build_chapters():
@@ -86,14 +104,20 @@ def build_chapters():
             thumb_path = os.path.join(THUMBS_DIR, thumb_name)
             make_thumbnail(src_path, thumb_path)
 
-            photos.append({
+            photo_entry = {
                 "id": photo_id,
                 "title": f"Архівне фото {idx}",
                 "year": "XX ст.",
                 "desc": "Історія села Великополе.",
                 "src": rel_path,
                 "thumb": f"thumbs/{thumb_name}",
-            })
+            }
+
+            color_src = find_color_version(folder_name, filename)
+            if color_src:
+                photo_entry["colorSrc"] = color_src
+
+            photos.append(photo_entry)
 
         chapters.append({
             "id": sec["id"],
@@ -127,9 +151,11 @@ def main():
         f.write(new_html)
 
     total = sum(len(ch["photos"]) for ch in chapters)
-    print(f"Готово! Оновлено index.html і створено ескізи. Всього фото: {total}")
+    total_color = sum(1 for ch in chapters for p in ch["photos"] if "colorSrc" in p)
+    print(f"Готово! Оновлено index.html і створено ескізи. Всього фото: {total} (з кольором: {total_color})")
     for ch in chapters:
-        print(f"  - {ch['title']}: {len(ch['photos'])} фото")
+        ch_color = sum(1 for p in ch["photos"] if "colorSrc" in p)
+        print(f"  - {ch['title']}: {len(ch['photos'])} фото (кольорових: {ch_color})")
 
 
 if __name__ == "__main__":
