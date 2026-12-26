@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-FOLDERS = ["Школа", "Вулиці", "Церква", "Вертеп"]
+FOLDERS = ["Школа", "Вулиці", "Церква", "Вертеп", "color"]
 EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 
 photos = []
@@ -21,4 +21,4 @@ for folder in FOLDERS:
 
 out_file = ROOT / "photos.json"
 out_file.write_text(json.dumps(photos, ensure_ascii=False, indent=2), encoding="utf-8")
-print(f"Сохранено {len(photos)} фото в {out_file}")
+print(f"Збережено {len(photos)} фото у {out_file}")
