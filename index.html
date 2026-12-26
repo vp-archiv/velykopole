@@ -517,6 +517,12 @@
       will-change: transform;
     }
 
+    .modal-img-side img.color-mode {
+      max-width: 48vw;
+      max-height: 47vh;
+      cursor: default;
+    }
+
     .modal-img-side img.zoomed { cursor: grab; }
     .modal-img-side img.dragging { cursor: grabbing; transition: none; }
 
@@ -595,6 +601,7 @@
 
     .actions {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       padding-bottom: 14px;
       border-bottom: 1px solid var(--border);
@@ -613,11 +620,17 @@
       display: flex;
       align-items: center;
       gap: 6px;
+      white-space: nowrap;
       transition: 0.15s;
     }
 
     .action-btn:hover { border-color: var(--accent); }
-    .action-btn.active-like { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    .action-btn.active-like, .action-btn.active-color {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
     .action-btn.active-dislike { background: rgba(224, 93, 93, 0.18); border-color: var(--danger); color: var(--danger); }
 
     .comments-section { display: flex; flex-direction: column; flex: 1; }
@@ -807,6 +820,7 @@
         <div class="actions">
           <button class="action-btn" id="likeBtn">👍 <span id="likeCount">0</span></button>
           <button class="action-btn" id="dislikeBtn">👎 <span id="dislikeCount">0</span></button>
+          <button class="action-btn" id="colorBtn" style="display:none;" type="button">🎨 Колір</button>
         </div>
 
         <div class="comments-section">
@@ -846,6 +860,7 @@
     let activeTag = '';
     let filteredPhotos = [];
     let activePhotoIdx = 0;
+    let showingColor = false;
 
     // Дані з Google Таблиці (метадані, коментарі, лайки)
     let sheetData = { meta: {}, comments: {}, likes: {} };
@@ -902,35 +917,52 @@
       }
     }
 
-   const PHOTO_CACHE_KEY = `velykopole_paths_cache_${GITHUB_OWNER}_${GITHUB_REPO}_v1`;
-    const PHOTO_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 години
+    async function fetchRepoImagePaths() {
+      try {
+        const localRes = await fetch(`./photos.json?v=${Date.now()}`);
+        if (localRes.ok) {
+          const list = await localRes.json();
+          if (Array.isArray(list) && list.length > 0) return list;
+        }
+      } catch (e) {}
 
-async function fetchRepoImagePaths() {
-  try {
-    const localRes = await fetch(`./photos.json?v=${Date.now()}`);
-    if (localRes.ok) {
-      const list = await localRes.json();
-      if (Array.isArray(list) && list.length > 0) return list;
-    }
-  } catch (e) {}
-
-  for (const branch of ['main', 'master']) {
-    try {
-      const res = await fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/git/trees/${branch}?recursive=1`);
-      if (!res.ok) continue;
-      const data = await res.json();
-      if (!Array.isArray(data.tree)) continue;
-      return data.tree
-        .filter(item => item.type === 'blob' && /\.(jpe?g|png|webp)$/i.test(item.path))
-        .map(item => item.path)
-        .filter(p => !/^header\.(jpe?g|png|webp)$/i.test(p.split('/').pop()));
-    } catch (e) {}
-  }
-  return [];
+      for (const branch of ['main', 'master']) {
+        try {
+          const res = await fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/git/trees/${branch}?recursive=1`);
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (!Array.isArray(data.tree)) continue;
+          return data.tree
+            .filter(item => item.type === 'blob' && /\.(jpe?g|png|webp)$/i.test(item.path))
+            .map(item => item.path)
+            .filter(p => !/^header\.(jpe?g|png|webp)$/i.test(p.split('/').pop()));
+        } catch (e) {}
+      }
+      return [];
     }
 
     async function initArchive() {
-      const [paths] = await Promise.all([fetchRepoImagePaths(), loadSheetData()]);
+      const [allPaths] = await Promise.all([fetchRepoImagePaths(), loadSheetData()]);
+
+      // Відокремлюємо кольорові фото (папка color/) від оригіналів
+      const colorMap = {};
+      const paths = [];
+
+      allPaths.forEach(p => {
+        if (/^thumbs\//i.test(p)) return;
+        if (/^color\//i.test(p)) {
+          const withoutPrefix = p.replace(/^color\//i, '');
+          const withoutExt = withoutPrefix.replace(/\.[^.]+$/, '');
+          const fileOnly = withoutPrefix.split('/').pop();
+          const fileNoExt = fileOnly.replace(/\.[^.]+$/, '');
+          colorMap[withoutPrefix.toLowerCase()] = p;
+          colorMap[withoutExt.toLowerCase()] = p;
+          colorMap[fileOnly.toLowerCase()] = p;
+          colorMap[fileNoExt.toLowerCase()] = p;
+        } else {
+          paths.push(p);
+        }
+      });
 
       paths.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 
@@ -949,6 +981,15 @@ async function fetchRepoImagePaths() {
           tags.unshift('#' + folder.toLowerCase());
         }
 
+        const pathNoExt = path.replace(/\.[^.]+$/, '');
+        const fileNoExt = filename.replace(/\.[^.]+$/, '');
+        const colorPath =
+          colorMap[path.toLowerCase()] ||
+          colorMap[pathNoExt.toLowerCase()] ||
+          colorMap[filename.toLowerCase()] ||
+          colorMap[fileNoExt.toLowerCase()] ||
+          null;
+
         const photoObj = {
           id: path,
           filename,
@@ -956,7 +997,8 @@ async function fetchRepoImagePaths() {
           year: meta.year || 'XX ст.',
           desc: meta.desc || `Історія села Великополе (${filename}).`,
           tags,
-          src: encodeURI(path)
+          src: encodeURI(path),
+          colorSrc: colorPath ? encodeURI(colorPath) : null
         };
 
         if (folder && buckets[folder]) {
@@ -1129,6 +1171,16 @@ async function fetchRepoImagePaths() {
 
     const modalImg = document.getElementById('modalImg');
     const zoomHint = document.getElementById('zoomHint');
+    const preloadCache = new Set();
+
+    function preloadPhoto(idx) {
+      if (!filteredPhotos.length) return;
+      const target = filteredPhotos[(idx + filteredPhotos.length) % filteredPhotos.length];
+      if (!target || preloadCache.has(target.src)) return;
+      preloadCache.add(target.src);
+      const img = new Image();
+      img.src = target.src;
+    }
 
     function resetZoom() {
       isZoomed = false;
@@ -1137,7 +1189,7 @@ async function fetchRepoImagePaths() {
       panY = 0;
       modalImg.classList.remove('zoomed', 'dragging');
       modalImg.style.transform = 'translate(0px, 0px) scale(1)';
-      zoomHint.textContent = 'Клік — збільшити';
+      zoomHint.textContent = showingColor ? 'Кольорова версія' : 'Клік — збільшити';
     }
 
     function applyTransform() {
@@ -1147,7 +1199,7 @@ async function fetchRepoImagePaths() {
     }
 
     modalImg.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || showingColor) return;
       hasMoved = false;
       startX = e.clientX - panX;
       startY = e.clientY - panY;
@@ -1175,6 +1227,7 @@ async function fetchRepoImagePaths() {
     });
 
     modalImg.addEventListener('click', () => {
+      if (showingColor) return;
       if (hasMoved) { hasMoved = false; return; }
       if (!isZoomed) {
         isZoomed = true;
@@ -1193,7 +1246,7 @@ async function fetchRepoImagePaths() {
       hasMoved = false;
       touchStartX = e.touches[0].clientX;
       touchStartY = e.touches[0].clientY;
-      if (isZoomed) {
+      if (isZoomed && !showingColor) {
         isDragging = true;
         startX = touchStartX - panX;
         startY = touchStartY - panY;
@@ -1231,6 +1284,7 @@ async function fetchRepoImagePaths() {
     // ================= МОДАЛЬНЕ ВІКНО ТА ВЗАЄМОДІЯ =================
     function openModal(idx) {
       activePhotoIdx = idx;
+      showingColor = false;
       resetZoom();
       updateModal();
       document.getElementById('modal').classList.add('open');
@@ -1238,6 +1292,8 @@ async function fetchRepoImagePaths() {
     }
 
     function closeModal() {
+      showingColor = false;
+      modalImg.classList.remove('color-mode');
       resetZoom();
       document.getElementById('modal').classList.remove('open');
       document.body.style.overflow = '';
@@ -1245,7 +1301,10 @@ async function fetchRepoImagePaths() {
     }
 
     function updateModal() {
+      showingColor = false;
+      modalImg.classList.remove('color-mode');
       resetZoom();
+
       const photo = filteredPhotos[activePhotoIdx];
       const st = getPhotoState(photo.id);
 
@@ -1262,6 +1321,15 @@ async function fetchRepoImagePaths() {
       document.getElementById('likeBtn').className = 'action-btn' + (st.userVote === 'like' ? ' active-like' : '');
       document.getElementById('dislikeBtn').className = 'action-btn' + (st.userVote === 'dislike' ? ' active-dislike' : '');
 
+      const colorBtn = document.getElementById('colorBtn');
+      if (photo.colorSrc) {
+        colorBtn.style.display = 'flex';
+        colorBtn.textContent = '🎨 Колір';
+        colorBtn.className = 'action-btn';
+      } else {
+        colorBtn.style.display = 'none';
+      }
+
       const listEl = document.getElementById('commentList');
       if (st.comments.length === 0) {
         listEl.innerHTML = '<div style="color: var(--muted); font-size: 13px;">Поки немає коментарів. Впізнали когось? Напишіть першим!</div>';
@@ -1276,7 +1344,30 @@ async function fetchRepoImagePaths() {
           </div>
         `).join('');
       }
+
+      preloadPhoto(activePhotoIdx + 1);
+      preloadPhoto(activePhotoIdx - 1);
     }
+
+    document.getElementById('colorBtn').onclick = () => {
+      const photo = filteredPhotos[activePhotoIdx];
+      if (!photo || !photo.colorSrc) return;
+      showingColor = !showingColor;
+      resetZoom();
+
+      const colorBtn = document.getElementById('colorBtn');
+      if (showingColor) {
+        modalImg.classList.add('color-mode');
+        modalImg.src = photo.colorSrc;
+        colorBtn.textContent = '📷 Оригінал';
+        colorBtn.className = 'action-btn active-color';
+      } else {
+        modalImg.classList.remove('color-mode');
+        modalImg.src = photo.src;
+        colorBtn.textContent = '🎨 Колір';
+        colorBtn.className = 'action-btn';
+      }
+    };
 
     async function sendToSheet(payload) {
       if (!APPS_SCRIPT_URL) return;
