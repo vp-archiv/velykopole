@@ -1136,7 +1136,7 @@
         return `
           <div class="card" onclick="openModal(${idx})">
             <div class="card-img-wrap">
-              <img src="${p.src}" alt="${p.title}" loading="lazy" oncontextmenu="return false;" />
+              <img src="thumbs/${p.src}" onerror="this.onerror=null; this.src='${p.src}';" alt="${p.title}" loading="lazy" oncontextmenu="return false;" />
             </div>
             <div class="card-body">
               <div class="card-top">
