@@ -888,7 +888,7 @@
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      padding-bottom: 14px;
+      padding-bottom: 12px;
       border-bottom: 1px solid var(--border);
     }
 
@@ -917,6 +917,71 @@
       font-weight: 600;
     }
     .action-btn.active-dislike { background: rgba(224, 93, 93, 0.18); border-color: var(--danger); color: var(--danger); }
+
+    /* ================= КНОПКИ ПОШИРЕННЯ У МЕСЕНДЖЕРИ ================= */
+    .share-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .share-label {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .share-buttons {
+      display: flex;
+      gap: 6px;
+    }
+
+    .share-btn {
+      flex: 1;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+
+    .share-btn:hover { opacity: 0.9; }
+    .share-btn:active { transform: scale(0.98); }
+
+    .share-btn.viber {
+      background: #7360f2;
+      color: #fff;
+    }
+
+    .share-btn.telegram {
+      background: #26a5e4;
+      color: #fff;
+    }
+
+    .share-btn.copy {
+      background: var(--surface-2);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .share-btn.copy:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .share-btn.copy.copied {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
 
     .comments-section { display: flex; flex-direction: column; flex: 1; }
     .comments-section h4 { font-size: 13px; margin-bottom: 10px; color: var(--muted); }
@@ -1229,6 +1294,15 @@
           <button class="action-btn" id="dislikeBtn">👎 <span id="dislikeCount">0</span></button>
         </div>
 
+        <div class="share-row">
+          <span class="share-label">Поділитися цією світлиною:</span>
+          <div class="share-buttons">
+            <button type="button" class="share-btn viber" id="shareViberBtn">Viber</button>
+            <button type="button" class="share-btn telegram" id="shareTgBtn">Telegram</button>
+            <button type="button" class="share-btn copy" id="shareCopyBtn">🔗 Копіювати</button>
+          </div>
+        </div>
+
         <div class="comments-section">
           <h4>Коментарі та спогади</h4>
           <div class="comment-list" id="commentList"></div>
@@ -1460,6 +1534,9 @@
       renderChapters();
       renderTagsBar();
       renderGallery();
+
+      // Якщо відкрили пряме посилання на конкретне фото (#photo=...) — одразу відкриваємо його
+      openPhotoFromHash();
     }
 
     function updateStats() {
@@ -1470,7 +1547,7 @@
       document.getElementById('statComments').textContent = totalComments;
     }
 
-    // Тема (за замовчуванням світла, як на макеті, з можливістю перемикання)
+    // Тема (за замовчуванням світла, з можливістю перемикання)
     const themeBtn = document.getElementById('themeToggle');
     const savedTheme = localStorage.getItem('velykopole_theme') || 'light';
     applyTheme(savedTheme);
@@ -1636,6 +1713,93 @@
 
     document.getElementById('searchInput').addEventListener('input', renderGallery);
 
+    // ================= ПОШИРЕННЯ ТА ПРЯМІ ПОСИЛАННЯ НА ФОТО =================
+    function getShareUrl(photo) {
+      return `${window.location.origin}${window.location.pathname}#photo=${encodeURIComponent(photo.id)}`;
+    }
+
+    function updateShareControls(photo) {
+      const shareUrl = getShareUrl(photo);
+      const hashFragment = `#photo=${encodeURIComponent(photo.id)}`;
+      const yearPart = photo.year && photo.year !== 'XX ст.' ? ` (${photo.year})` : '';
+      const shareText = `«${photo.title}»${yearPart} — архів села Великополе:`;
+
+      if (window.location.hash !== hashFragment) {
+        history.replaceState(null, '', hashFragment);
+      }
+
+      document.getElementById('shareViberBtn').onclick = () => {
+        window.location.href = `viber://forward?text=${encodeURIComponent(shareText + ' ' + shareUrl)}`;
+      };
+
+      document.getElementById('shareTgBtn').onclick = () => {
+        const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareText)}`;
+        window.open(tgUrl, '_blank', 'noopener,noreferrer');
+      };
+
+      const copyBtn = document.getElementById('shareCopyBtn');
+      copyBtn.classList.remove('copied');
+      copyBtn.textContent = '🔗 Копіювати';
+      copyBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(shareUrl);
+        } catch (err) {
+          const tmp = document.createElement('textarea');
+          tmp.value = shareUrl;
+          document.body.appendChild(tmp);
+          tmp.select();
+          document.execCommand('copy');
+          document.body.removeChild(tmp);
+        }
+        copyBtn.classList.add('copied');
+        copyBtn.textContent = '✓ Скопійовано';
+        setTimeout(() => {
+          copyBtn.classList.remove('copied');
+          copyBtn.textContent = '🔗 Копіювати';
+        }, 2000);
+      };
+    }
+
+    function openPhotoFromHash() {
+      const hash = window.location.hash;
+      if (!hash.startsWith('#photo=')) return false;
+
+      let targetKey = '';
+      try {
+        targetKey = decodeURIComponent(hash.slice('#photo='.length));
+      } catch (e) {
+        return false;
+      }
+      if (!targetKey) return false;
+
+      for (let chIdx = 0; chIdx < CHAPTERS.length; chIdx++) {
+        const found = CHAPTERS[chIdx].photos.find(
+          p => p.id === targetKey || p.filename === targetKey
+        );
+        if (found) {
+          activeChapterIdx = chIdx;
+          activeTag = '';
+          document.getElementById('searchInput').value = '';
+          renderChapters();
+          renderTagsBar();
+          renderGallery();
+
+          const photoIdx = filteredPhotos.findIndex(p => p.id === found.id);
+          if (photoIdx !== -1) {
+            openModal(photoIdx);
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    window.addEventListener('hashchange', () => {
+      if (window.location.hash.startsWith('#photo=')) {
+        openPhotoFromHash();
+      }
+    });
+
     // ================= ЗУМ, ПЕРЕТЯГУВАННЯ ТА СВАЙПИ =================
     let isZoomed = false;
     let isDragging = false;
@@ -1773,6 +1937,9 @@
       resetZoom();
       document.getElementById('modal').classList.remove('open');
       document.body.style.overflow = '';
+      if (window.location.hash.startsWith('#photo=')) {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
       renderGallery();
     }
 
@@ -1796,6 +1963,8 @@
 
       document.getElementById('likeBtn').className = 'action-btn' + (st.userVote === 'like' ? ' active-like' : '');
       document.getElementById('dislikeBtn').className = 'action-btn' + (st.userVote === 'dislike' ? ' active-dislike' : '');
+
+      updateShareControls(photo);
 
       const colorBtn = document.getElementById('colorBtn');
       const colorBtnText = document.getElementById('colorBtnText');
